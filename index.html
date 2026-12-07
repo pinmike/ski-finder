@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ski finder</title>
+<style>
+  :root {
+    --bg: #f6f8fa; --card: #fff; --ink: #1d2733; --muted: #5d6b7a; --line: #dfe5eb;
+    --accent: #1f6feb; --open: #1a7f37; --closed: #8c959f; --warn-bg: #fff4d6; --warn-ink: #7a5300;
+    --bad-bg: #ffe3e0; --bad-ink: #a40e26;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  header, main, footer { max-width: 1280px; margin: 0 auto; padding: 0 16px; }
+  header { padding-top: 20px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; }
+  .banner { padding: 8px 12px; border-radius: 6px; margin: 8px 0; }
+  .banner.warn { background: var(--warn-bg); color: var(--warn-ink); }
+  .banner.bad { background: var(--bad-bg); color: var(--bad-ink); }
+  .controls { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: flex-end; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 8px 0 12px; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label, .field .lbl { font-weight: 600; font-size: 13px; }
+  .addr { position: relative; width: min(460px, 100%); }
+  .addr input { width: 100%; padding: 8px 10px; font: inherit; border: 1px solid #b8c2cc; border-radius: 6px; }
+  .addr input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .suggest { position: absolute; z-index: 10; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 0; list-style: none; background: #fff; border: 1px solid #b8c2cc; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.12); }
+  .suggest li { padding: 7px 10px; cursor: pointer; }
+  .suggest li[aria-selected="true"], .suggest li:hover { background: #eaf2ff; }
+  .suggest li small { color: var(--muted); }
+  .slider { display: flex; align-items: center; gap: 10px; }
+  .slider input { width: 220px; }
+  .slider output { min-width: 96px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .check { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; padding-bottom: 6px; }
+  .status { color: var(--muted); min-height: 1.4em; margin: 4px 0 8px; }
+  .tablewrap { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; vertical-align: top; }
+  th:first-child, td:first-child { text-align: left; white-space: normal; min-width: 190px; }
+  th.l, td.l { text-align: left; }
+  thead th { white-space: normal; vertical-align: bottom; position: sticky; top: 0; background: #eef2f6; font-size: 12.5px; user-select: none; }
+  thead th button { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
+  thead th button:focus-visible { outline: 2px solid var(--accent); }
+  thead th .arrow { color: var(--accent); width: 1em; display: inline-block; }
+  tbody tr:hover { background: #f8fafc; }
+  .name { font-weight: 600; }
+  .meta { color: var(--muted); font-size: 12px; }
+  .nr { color: #9aa5b1; font-style: italic; font-size: 12.5px; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; margin-left: 4px; font-weight: 600; vertical-align: 1px; }
+  .tag.abroad { background: #e8e1ff; color: #4b2ca3; }
+  .tag.unverified { background: var(--warn-bg); color: var(--warn-ink); cursor: help; }
+  .open { color: var(--open); font-weight: 600; }
+  .closed { color: var(--closed); }
+  .risk { display: inline-block; min-width: 22px; text-align: center; border-radius: 4px; padding: 0 4px; font-weight: 700; color: #fff; }
+  .r1 { background: #4caf50; } .r2 { background: #c9b400; } .r3 { background: #f08c00; } .r4 { background: #e03131; } .r5 { background: #5c0a0a; }
+  .pending { color: var(--muted); font-style: italic; }
+  .incomplete { color: var(--bad-ink); font-size: 12.5px; }
+  .old { color: var(--warn-ink); cursor: help; }
+  .empty { padding: 24px; text-align: center; color: var(--muted); }
+  .notes { color: var(--muted); font-size: 13px; margin: 10px 0; }
+  footer { color: var(--muted); font-size: 12.5px; padding-top: 14px; padding-bottom: 28px; }
+  footer a, .notes a { color: inherit; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ski finder</h1>
+  <p class="sub">Ski resorts within driving distance of an address in France, with current snow conditions.</p>
+  <div id="banners"></div>
+</header>
+
+<main>
+  <div class="controls">
+    <div class="field addr">
+      <label for="address">Starting address</label>
+      <input id="address" type="text" autocomplete="off" spellcheck="false"
+             placeholder="Start typing a French address…" role="combobox"
+             aria-autocomplete="list" aria-expanded="false" aria-controls="suggest">
+      <ul id="suggest" class="suggest" role="listbox" hidden></ul>
+    </div>
+    <div class="field">
+      <span class="lbl" id="range-lbl">Maximum road distance</span>
+      <div class="slider">
+        <input id="range" type="range" min="10" max="200" step="5" value="100" aria-labelledby="range-lbl">
+        <output id="range-out" for="range">100 miles</output>
+      </div>
+    </div>
+    <div class="field">
+      <span class="lbl" id="lifts-lbl">Minimum lifts open</span>
+      <div class="slider">
+        <input id="lifts" type="range" min="0" max="100" step="10" value="0" aria-labelledby="lifts-lbl">
+        <output id="lifts-out" for="lifts">any</output>
+      </div>
+    </div>
+    <label class="check"><input id="open-only" type="checkbox"> Open resorts only</label>
+  </div>
+
+  <div id="status" class="status" aria-live="polite"></div>
+
+  <div class="tablewrap">
+    <table id="table">
+      <thead><tr id="head"></tr></thead>
+      <tbody id="body"></tbody>
+    </table>
+  </div>
+  <div id="notes" class="notes"></div>
+</main>
+
+<footer>
+  <p>
+    Snow and resort data: <a href="https://open-piste.raed.workers.dev" target="_blank" rel="noopener">open-piste</a>, CC BY 4.0.
+    Snowfall forecast: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>, CC BY 4.0.
+    Address search and driving routes: <a href="https://geoservices.ign.fr/" target="_blank" rel="noopener">IGN Géoplateforme</a>.
+    Resort locations checked against <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (Nominatim).
+  </p>
+  <p>Drive times are IGN's estimates for normal conditions and don't account for snow, chains or traffic. Resorts outside France show straight-line distance only, because the IGN router covers France only.</p>
+</footer>
+
+<script src="snow.js" charset="utf-8"></script>
+<script src="resorts.js" charset="utf-8"></script>
+<script>
+"use strict";
+(function () {
+  // ---------- constants ----------
+  const KM_PER_MILE = 1.609344;
+  const STALE_HOURS = 30;          // data refreshes daily; allow for late scheduled runs
+  const ROUTE_GAP_MS = 250;          // about 4 route requests a second
+  const ROUTE_MAX_INFLIGHT = 4;
+  const ROUTE_RETRIES = 3;
+  const ROUTE_END_TOLERANCE_KM = 1.5; // router "end" further than this from the resort = stopped short
+  const ROUTE_CACHE_DAYS = 30;
+  const FORECAST_CACHE_MIN = 60;
+  const LS = {
+    origin: "skifinder.origin.v1", range: "skifinder.range.v1", openOnly: "skifinder.openOnly.v1", minLifts: "skifinder.minLifts.v1",
+    routes: "skifinder.routes.v1", forecast: "skifinder.forecast.v1", sort: "skifinder.sort.v1"
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const NR = '<span class="nr">not reported</span>';
+  const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full or blocked */ } };
+
+  function haversineKm(lat1, lon1, lat2, lon2) {
+    const r = Math.PI / 180;
+    const a = Math.sin((lat2 - lat1) * r / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lon2 - lon1) * r / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+  const toMiles = (km) => km / KM_PER_MILE;
+  const REGIONS = { "alpes": "Alps", "pyrenees": "Pyrenees", "jura": "Jura", "massif-central": "Massif Central", "vosges": "Vosges" };
+
+  // ---------- data ----------
+  const SNOW = window.SNOW || null;
+  const LOCS = window.RESORTS || {};
+  const resorts = (SNOW && Array.isArray(SNOW.resorts) ? SNOW.resorts : []).map((r) => {
+    const loc = LOCS[r.slug] || null;
+    return {
+      ...r,
+      loc,
+      abroad: loc ? loc.country !== "fr" : (r.country && r.country !== "fr"),
+      straightKm: null,
+      route: null,      // {km, min} | {failed:true, reason}
+      forecast: null    // {total, days:[{date, cm}]}
+    };
+  });
+
+  // ---------- state ----------
+  const state = {
+    origin: lsGet(LS.origin, null),   // {label, lat, lon}
+    range: Number(lsGet(LS.range, 100)) || 100,
+    openOnly: !!lsGet(LS.openOnly, false),
+    minLifts: Number(lsGet(LS.minLifts, 0)) || 0,      // minimum % of lifts open; 0 = no filter
+    sort: lsGet(LS.sort, null) || { key: "drive", dir: 1 },
+    routing: { total: 0, done: 0 }
+  };
+  let routeCache = lsGet(LS.routes, {});
+
+  // ---------- banners ----------
+  function showBanners() {
+    const b = [];
+    if (!SNOW) {
+      b.push('<div class="banner bad">No snow data found. Run <b>Update-Snow.cmd</b> (or Update-Snow.ps1) in this folder to download it, then reload this page.</div>');
+    } else {
+      const t = new Date(SNOW.downloadedAt);
+      const hours = (Date.now() - t.getTime()) / 36e5;
+      const when = t.toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      const ago = hours < 1 ? Math.max(1, Math.round(hours * 60)) + " min ago" : hours < 48 ? Math.round(hours) + " h ago" : Math.round(hours / 24) + " days ago";
+      if (hours > STALE_HOURS) {
+        b.push(`<div class="banner warn"><b>Snow data was downloaded ${esc(ago)}</b> (${esc(when)}). Run <b>Update-Snow.cmd</b> and reload for current conditions.</div>`);
+      } else {
+        b.push(`<div class="sub">Snow data downloaded ${esc(when)} (${esc(ago)}).</div>`);
+      }
+    }
+    if (!window.RESORTS) b.push('<div class="banner bad">resorts.js is missing, so distances cannot be worked out.</div>');
+    $("banners").innerHTML = b.join("");
+  }
+
+  // ---------- address search ----------
+  const input = $("address"), list = $("suggest");
+  let suggestions = [], active = -1, searchTimer = null, searchCtl = null;
+
+  function closeSuggest() { list.hidden = true; input.setAttribute("aria-expanded", "false"); active = -1; }
+  function renderSuggest() {
+    if (!suggestions.length) { closeSuggest(); return; }
+    list.innerHTML = suggestions.map((s, i) =>
+      `<li role="option" id="sg${i}" data-i="${i}" aria-selected="${i === active}">${esc(s.label)}${s.context ? ` <small>${esc(s.context)}</small>` : ""}</li>`).join("");
+    list.hidden = false; input.setAttribute("aria-expanded", "true");
+    if (active >= 0) input.setAttribute("aria-activedescendant", "sg" + active); else input.removeAttribute("aria-activedescendant");
+  }
+  async function search(q) {
+    if (searchCtl) searchCtl.abort();
+    searchCtl = new AbortController();
+    try {
+      const url = "https://data.geopf.fr/geocodage/search?q=" + encodeURIComponent(q) + "&limit=5&autocomplete=1";
+      const res = await fetch(url, { signal: searchCtl.signal });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      suggestions = (data.features || []).map((f) => ({
+        label: f.properties.label, context: f.properties.context || "",
+        lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1]
+      }));
+      active = suggestions.length ? 0 : -1;
+      renderSuggest();
+      if (!suggestions.length) setStatus("No matching address found.");
+    } catch (e) {
+      if (e.name !== "AbortError") setStatus("Address search failed (" + e.message + "). Check your internet connection.");
+    }
+  }
+  function choose(s) {
+    closeSuggest();
+    input.value = s.label;
+    state.origin = { label: s.label, lat: s.lat, lon: s.lon };
+    lsSet(LS.origin, state.origin);
+    if (state.sort.key === "name" && !lsGet(LS.sort, null)) state.sort = { key: "drive", dir: 1 };
+    update();
+  }
+  input.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    const q = input.value.trim();
+    if (q.length < 3) { suggestions = []; closeSuggest(); return; }
+    searchTimer = setTimeout(() => search(q), 250);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!suggestions.length) return;
+      e.preventDefault();
+      active = (active + (e.key === "ArrowDown" ? 1 : -1) + suggestions.length) % suggestions.length;
+      renderSuggest();
+    } else if (e.key === "Enter") {
+      if (suggestions.length && !list.hidden) { e.preventDefault(); choose(suggestions[Math.max(0, active)]); }
+    } else if (e.key === "Escape") { closeSuggest(); }
+  });
+  list.addEventListener("mousedown", (e) => {
+    const li = e.target.closest("li"); if (!li) return;
+    e.preventDefault(); choose(suggestions[Number(li.dataset.i)]);
+  });
+  input.addEventListener("blur", () => setTimeout(closeSuggest, 150));
+
+  // ---------- routing ----------
+  let generation = 0;
+  const openRoutes = new Map();   // cacheKey -> promise, so a restarted run reuses requests already in progress
+  const originKey = (o) => o.lat.toFixed(5) + "," + o.lon.toFixed(5);
+  const cacheKey = (o, r) => originKey(o) + "|" + r.slug + "|" + r.loc.lat + "," + r.loc.lon;
+
+  function pruneCache() {
+    const cutoff = Date.now() - ROUTE_CACHE_DAYS * 864e5;
+    for (const k in routeCache) if (!routeCache[k].t || routeCache[k].t < cutoff) delete routeCache[k];
+  }
+  function saveCache() { lsSet(LS.routes, routeCache); }
+
+  async function fetchRoute(origin, r) {
+    const url = "https://data.geopf.fr/navigation/itineraire?resource=bdtopo-osrm&profile=car&optimization=fastest" +
+      `&start=${origin.lon},${origin.lat}&end=${r.loc.lon},${r.loc.lat}` +
+      "&distanceUnit=kilometer&timeUnit=minute&getSteps=false&geometryFormat=polyline";
+    let lastErr = "unknown error";
+    for (let attempt = 0; attempt < ROUTE_RETRIES; attempt++) {
+      if (attempt) await new Promise((ok) => setTimeout(ok, 1000 * 2 ** (attempt - 1) + Math.random() * 300));
+      try {
+        const res = await fetch(url);
+        if (!res.ok) {
+          lastErr = "HTTP " + res.status;
+          if (res.status >= 400 && res.status < 500 && res.status !== 429) break; // won't succeed on retry
+          continue;
+        }
+        const d = await res.json();
+        if (typeof d.distance !== "number" || typeof d.duration !== "number") { lastErr = "no route in response"; continue; }
+        // The IGN router can stop short (e.g. at a border) without an error: check where it ended.
+        const [elon, elat] = String(d.end || "").split(",").map(Number);
+        const gap = Number.isFinite(elat) ? haversineKm(elat, elon, r.loc.lat, r.loc.lon) : Infinity;
+        if (gap > ROUTE_END_TOLERANCE_KM) {
+          return { failed: true, reason: Number.isFinite(gap) ? `route stops ${Math.round(gap)} km short` : "route end unknown" };
+        }
+        return { km: d.distance, min: d.duration };
+      } catch (e) { lastErr = e.message || "network error"; }
+    }
+    return { failed: true, reason: "routing failed (" + lastErr + ")", retryable: true };
+  }
+
+  async function runRouting() {
+    const gen = ++generation;
+    const origin = state.origin;
+    if (!origin) return;
+    const rangeKm = state.range * KM_PER_MILE;
+    const todo = [];
+    for (const r of resorts) {
+      if (!r.loc || r.abroad || r.straightKm == null || r.straightKm > rangeKm) continue;
+      const cached = routeCache[cacheKey(origin, r)];
+      if (cached) { r.route = cached.v; continue; }
+      if (r.route) continue;
+      todo.push(r);
+    }
+    todo.sort((a, b) => a.straightKm - b.straightKm);   // nearest first
+    state.routing = { total: todo.length, done: 0 };
+    render();
+    if (!todo.length) return;
+
+    // Start at most one request every ROUTE_GAP_MS, with at most ROUTE_MAX_INFLIGHT open at once.
+    let inflight = 0, next = 0, lastStart = 0, dirty = false, timer = null;
+    await new Promise((finish) => {
+      const tick = setInterval(() => { if (dirty) { dirty = false; render(); } }, 400);
+      const end = () => { clearInterval(tick); clearTimeout(timer); finish(); };
+      const pump = () => {
+        timer = null;
+        if (gen !== generation) { end(); return; }
+        if (next >= todo.length) { if (inflight === 0) end(); return; }
+        if (inflight >= ROUTE_MAX_INFLIGHT) return;            // a finishing request calls pump again
+        const key = cacheKey(origin, todo[next]);
+        let request = openRoutes.get(key);
+        if (!request) {
+          const wait = lastStart + ROUTE_GAP_MS - Date.now();
+          if (wait > 0) { if (!timer) timer = setTimeout(pump, wait); return; }
+          lastStart = Date.now();
+          request = fetchRoute(origin, todo[next]).finally(() => openRoutes.delete(key));
+          openRoutes.set(key, request);
+        }
+        const r = todo[next++];
+        inflight++;
+        request.then((result) => {
+          inflight--;
+          if (gen === generation) {
+            r.route = result;
+            if (!result.retryable) routeCache[cacheKey(origin, r)] = { v: result, t: Date.now() };
+            state.routing.done++;
+            dirty = true;
+          }
+          if (!timer) pump();
+        });
+        pump();
+      };
+      pump();
+    });
+    if (gen !== generation) return;
+    saveCache();
+    render();
+  }
+
+  // ---------- forecast ----------
+  async function loadForecast() {
+    const located = resorts.filter((r) => r.loc);
+    if (!located.length) return;
+    const sig = located.map((r) => r.slug).join(",");
+    const cached = lsGet(LS.forecast, null);
+    let rows = null;
+    if (cached && cached.sig === sig && Date.now() - cached.t < FORECAST_CACHE_MIN * 6e4) rows = cached.rows;
+    if (!rows) {
+      try {
+        const url = "https://api.open-meteo.com/v1/forecast?latitude=" + located.map((r) => r.loc.lat).join(",") +
+          "&longitude=" + located.map((r) => r.loc.lon).join(",") +
+          "&daily=snowfall_sum&forecast_days=3&timezone=Europe%2FParis";
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        let data = await res.json();
+        if (!Array.isArray(data)) data = [data];
+        rows = data.map((d) => ({ days: (d.daily.time || []).map((date, i) => ({ date, cm: d.daily.snowfall_sum[i] })) }));
+        lsSet(LS.forecast, { sig, t: Date.now(), rows });
+      } catch (e) {
+        $("notes").dataset.forecastError = "Snowfall forecast could not be loaded (" + e.message + ").";
+        renderNotes();
+        return;
+      }
+    }
+    located.forEach((r, i) => {
+      const row = rows[i];
+      if (!row) return;
+      const vals = row.days.map((d) => d.cm).filter((v) => typeof v === "number");
+      r.forecast = { total: vals.length ? vals.reduce((a, b) => a + b, 0) : null, days: row.days };
+    });
+    render();
+  }
+
+  // ---------- table ----------
+  const COLS = [
+    { key: "name", label: "Resort", l: true, val: (r) => r.name.toLowerCase() },
+    { key: "drive", label: "Drive", val: (r) => (r.route && !r.route.failed ? r.route.min : null) },
+    { key: "miles", label: "Miles", val: (r) => distMiles(r).value },
+    { key: "open", label: "Status", l: true, val: (r) => (r.is_open === true ? 0 : r.is_open === false ? 1 : null) },
+    { key: "base", label: "Base snow (cm)", val: (r) => r.base_snow_depth_cm },
+    { key: "summit", label: "Summit snow (cm)", val: (r) => r.summit_snow_depth_cm },
+    { key: "lifts", label: "Lifts open", val: (r) => liftPct(r) },
+    { key: "pistes", label: "Pistes open", val: (r) => r.pistes_open },
+    { key: "risk", label: "Avalanche risk", val: (r) => r.avalanche_risk },
+    { key: "fc", label: "Snowfall, next 3 days (cm)", val: (r) => (r.forecast ? r.forecast.total : null) },
+    { key: "upd", label: "Report time", val: (r) => (r.updated_at ? Date.parse(r.updated_at) : null) }
+  ];
+
+  // Distance used for display and filtering: road miles where routed, else straight-line.
+  function distMiles(r) {
+    if (r.route && !r.route.failed) return { value: toMiles(r.route.km), road: true };
+    if (r.straightKm != null) return { value: toMiles(r.straightKm), road: false };
+    return { value: null, road: false };
+  }
+
+  function effectiveSort() {
+    const col = COLS.find((c) => c.key === state.sort.key) || COLS[0];
+    if (!state.origin && (col.key === "drive" || col.key === "miles")) return { col: COLS[0], dir: 1 };
+    return { col, dir: state.sort.dir };
+  }
+  function renderHead() {
+    const eff = effectiveSort();
+    $("head").innerHTML = COLS.map((c) => {
+      const on = eff.col.key === c.key;
+      const aria = on ? (eff.dir > 0 ? "ascending" : "descending") : "none";
+      return `<th class="${c.l ? "l" : ""}" aria-sort="${aria}"><button data-k="${c.key}">${esc(c.label)}<span class="arrow">${on ? (eff.dir > 0 ? "▲" : "▼") : ""}</span></button></th>`;
+    }).join("");
+  }
+  $("head").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const k = b.dataset.k;
+    state.sort = state.sort.key === k ? { key: k, dir: -state.sort.dir } : { key: k, dir: (k === "drive" || k === "miles" || k === "name" || k === "open" || k === "risk") ? 1 : -1 };
+    lsSet(LS.sort, state.sort);
+    render();
+  });
+
+  const fmtNum = (v) => (v == null ? NR : esc(Math.round(v * 10) / 10));
+  const fmtPair = (open, total) => {
+    if (open == null && total == null) return NR;
+    return `${open == null ? "?" : esc(open)} / ${total == null ? "?" : esc(total)}`;
+  };
+  const fmtDate = (s, opts) => { const d = new Date(s); return isNaN(d) ? esc(s) : d.toLocaleString("en-GB", opts); };
+
+  function cellDrive(r) {
+    if (!state.origin) return "";
+    if (!r.loc) return '<span class="nr">location unknown</span>';
+    if (r.abroad) return '<span class="meta" title="The IGN router only covers France">outside France</span>';
+    if (r.route && !r.route.failed) {
+      const m = Math.round(r.route.min);
+      return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
+    }
+    if (r.route && r.route.failed) return `<span class="incomplete" title="${esc(r.route.reason)}">${r.route.retryable ? "no route" : "route incomplete"}</span>`;
+    return '<span class="pending">routing…</span>';
+  }
+  function cellMiles(r) {
+    if (!state.origin || !r.loc) return "";
+    const d = distMiles(r);
+    if (d.value == null) return "";
+    return d.road ? esc(Math.round(d.value)) : `<span title="Straight-line distance, not by road">${esc(Math.round(d.value))} <span class="meta">straight</span></span>`;
+  }
+  function cellStatus(r) {
+    if (r.is_open === true) return '<span class="open">Open</span>';
+    if (r.is_open === false) {
+      let extra = "";
+      if (r.season_open && Date.parse(r.season_open) > Date.now()) extra = ` <span class="meta">opens ${fmtDate(r.season_open, { day: "numeric", month: "short" })}</span>`;
+      else if (r.season_close && Date.parse(r.season_close) < Date.now()) extra = ' <span class="meta">season over</span>';
+      return '<span class="closed">Closed</span>' + extra;
+    }
+    return NR;
+  }
+  function cellRisk(r) {
+    const v = r.avalanche_risk;
+    if (v == null) return NR;
+    const n = Math.max(1, Math.min(5, Math.round(v)));
+    return `<span class="risk r${n}" title="European avalanche danger scale, 1 (low) to 5 (very high)">${esc(v)}</span>`;
+  }
+  function cellForecast(r) {
+    if (!r.loc) return "";
+    if (!r.forecast) return '<span class="pending">…</span>';
+    if (r.forecast.total == null) return NR;
+    const tip = r.forecast.days.map((d) => `${fmtDate(d.date, { weekday: "short", day: "numeric" })}: ${d.cm == null ? "n/a" : d.cm + " cm"}`).join("\n");
+    return `<span title="${esc(tip)}">${esc(Math.round(r.forecast.total * 10) / 10)}</span>`;
+  }
+  function cellUpdated(r) {
+    if (!r.updated_at) return NR;
+    const txt = fmtDate(r.updated_at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const ageH = (Date.now() - Date.parse(r.updated_at)) / 36e5;
+    if (ageH > 48) return `<span class="old" title="This resort's report is ${Math.round(ageH / 24)} days old">${txt} ⚠</span>`;
+    return txt;
+  }
+  function cellName(r) {
+    let tags = "";
+    if (r.abroad) tags += `<span class="tag abroad">${esc((r.loc ? r.loc.country : r.country || "").toUpperCase())} · outside France</span>`;
+    if (r.loc && r.loc.verified === false) tags += `<span class="tag unverified" title="${esc("Location not confirmed against OpenStreetMap" + (r.loc.note ? ": " + r.loc.note : ""))}">⚠ location unconfirmed</span>`;
+    const where = r.loc ? r.loc.place + (r.loc.note && r.loc.verified !== false ? " · " + r.loc.note : "") : "";
+    const title = where ? ` title="${esc("Measured to: " + where)}"` : "";
+    return `<span class="name"${title}>${esc(r.name)}</span>${tags}<div class="meta">${esc(REGIONS[r.region] || r.region || "")}</div>`;
+  }
+
+  // Percentage of lifts open, or null when the resort doesn't report both numbers.
+  function liftPct(r) {
+    return (r.lifts_open != null && r.lifts_total > 0) ? (r.lifts_open / r.lifts_total) * 100 : null;
+  }
+  function liftsFilter(r) {
+    if (!state.minLifts) return true;
+    const pct = liftPct(r);
+    return pct != null && pct >= state.minLifts;
+  }
+
+  function visibleRows(ignoreLifts) {
+    const rangeKm = state.range * KM_PER_MILE;
+    return resorts.filter((r) => {
+      if (state.openOnly && r.is_open !== true) return false;
+      if (!ignoreLifts && !liftsFilter(r)) return false;
+      if (!state.origin) return true;
+      if (!r.loc) return false;                         // listed under the table instead
+      if (r.route && !r.route.failed) return r.route.km <= rangeKm;
+      return r.straightKm <= rangeKm;                    // abroad, pending or failed: straight line
+    });
+  }
+
+  function render() {
+    renderHead();
+    const { col: effective, dir } = effectiveSort();
+    const rows = visibleRows().sort((a, b) => {
+      const va = effective.val(a), vb = effective.val(b);
+      if (va == null && vb == null) return a.name.localeCompare(b.name);
+      if (va == null) return 1;                      // not reported always last
+      if (vb == null) return -1;
+      if (va < vb) return -dir; if (va > vb) return dir;
+      return a.name.localeCompare(b.name);
+    });
+    $("body").innerHTML = rows.length ? rows.map((r) => `<tr>
+      <td>${cellName(r)}</td><td>${cellDrive(r)}</td><td>${cellMiles(r)}</td><td class="l">${cellStatus(r)}</td>
+      <td>${fmtNum(r.base_snow_depth_cm)}</td><td>${fmtNum(r.summit_snow_depth_cm)}</td>
+      <td>${fmtPair(r.lifts_open, r.lifts_total)}${liftPct(r) != null ? ` <span class="meta">· ${Math.round(liftPct(r))}%</span>` : ""}</td><td>${fmtPair(r.pistes_open, r.pistes_total)}</td>
+      <td>${cellRisk(r)}</td><td>${cellForecast(r)}</td><td>${cellUpdated(r)}</td></tr>`).join("")
+      : `<tr><td colspan="${COLS.length}" class="empty">${!SNOW ? "No snow data loaded." : "No resorts match" + (state.origin ? " within " + state.range + " miles" : "") + ". Try " + [state.origin ? "a larger distance" : "", state.minLifts ? "a lower lift percentage" : "", state.openOnly ? "including closed resorts" : ""].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " or $1") + "."}</td></tr>`;
+
+    // status line
+    let s;
+    if (!state.origin) s = `Showing ${rows.length === resorts.length ? "all " : ""}${rows.length} resorts. Enter a starting address to see drive times and distances.`;
+    else {
+      s = `${rows.length} resort${rows.length === 1 ? "" : "s"} within ${state.range} miles of ${esc(state.origin.label)}`;
+      const { total, done } = state.routing;
+      if (total && done < total) s += ` · working out drive times ${done} / ${total}…`;
+    }
+    if (state.minLifts) {
+      const unknown = visibleRows(true).filter((r) => liftPct(r) == null).length;
+      if (unknown) s += ` · ${unknown} resort${unknown === 1 ? "" : "s"} hidden because lifts aren't reported`;
+    }
+    setStatus(s, true);
+    renderNotes();
+  }
+
+  function renderNotes() {
+    const n = [];
+    const missing = resorts.filter((r) => !r.loc);
+    if (missing.length) n.push(`${missing.length} resort${missing.length === 1 ? " has" : "s have"} no location in resorts.js, so no distance is shown: ${missing.map((r) => esc(r.name)).join(", ")}.`);
+    if (state.origin) {
+      const failed = resorts.filter((r) => r.route && r.route.retryable);
+      if (failed.length) n.push(`Drive time could not be fetched for ${failed.length} resort${failed.length === 1 ? "" : "s"}; straight-line distance is shown instead. Moving the slider retries them.`);
+    }
+    if ($("notes").dataset.forecastError) n.push(esc($("notes").dataset.forecastError));
+    n.push("Snowfall forecast is for the village location shown, so it may understate snow higher up. Hover a resort name to see where distances are measured to.");
+    $("notes").innerHTML = n.map((x) => `<p>${x}</p>`).join("");
+  }
+
+  function setStatus(html, isHtml) { $("status")[isHtml ? "innerHTML" : "textContent"] = html; }
+
+  // ---------- main update ----------
+  function update() {
+    for (const r of resorts) {
+      r.straightKm = (state.origin && r.loc) ? haversineKm(state.origin.lat, state.origin.lon, r.loc.lat, r.loc.lon) : null;
+    }
+    // Recompute route state for this origin from the cache (and forget retryable failures).
+    if (update.lastOrigin !== (state.origin && originKey(state.origin))) {
+      for (const r of resorts) r.route = null;
+      update.lastOrigin = state.origin && originKey(state.origin);
+    } else {
+      for (const r of resorts) if (r.route && r.route.retryable) r.route = null;
+    }
+    render();
+    runRouting();
+  }
+
+  // ---------- controls ----------
+  const range = $("range"), rangeOut = $("range-out"), openOnly = $("open-only");
+  range.value = state.range; rangeOut.textContent = state.range + " miles";
+  openOnly.checked = state.openOnly;
+  if (state.origin) input.value = state.origin.label;
+  let rangeTimer = null;
+  range.addEventListener("input", () => {
+    state.range = Number(range.value);
+    rangeOut.textContent = state.range + " miles";
+    lsSet(LS.range, state.range);
+    render();                                   // instant filter using what we already know
+    clearTimeout(rangeTimer);
+    rangeTimer = setTimeout(update, 400);       // then route any new candidates
+  });
+  const lifts = $("lifts"), liftsOut = $("lifts-out");
+  const showLifts = () => { liftsOut.textContent = state.minLifts ? "at least " + state.minLifts + "%" : "any"; };
+  lifts.value = state.minLifts; showLifts();
+  lifts.addEventListener("input", () => { state.minLifts = Number(lifts.value); showLifts(); lsSet(LS.minLifts, state.minLifts); render(); });
+  openOnly.addEventListener("change", () => { state.openOnly = openOnly.checked; lsSet(LS.openOnly, state.openOnly); render(); });
+
+  // ---------- start ----------
+  pruneCache();
+  showBanners();
+  update();
+  loadForecast();
+})();
+</script>
+</body>
+</html>
