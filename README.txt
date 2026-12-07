@@ -15,7 +15,7 @@ The page warns you when the snow data is more than 30 hours old. Re-run step 1 a
 It needs an internet connection for address search, drive times and the snowfall forecast.
 
 ONLINE (GITHUB PAGES)
-The site is published at https://pinmike.github.io/ski-finder/
+The site is published at https://github.pinmike.io/ski-finder/
 .github/workflows/update-snow.yml runs Update-Snow.ps1 every day at 15:30 UTC, commits the
 new snow.js (so the git history is a daily archive) and redeploys the site. It also redeploys
 on every push to main. To refresh by hand: GitHub > Actions > "Update snow data and deploy" >
