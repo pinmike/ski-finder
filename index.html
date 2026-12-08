@@ -46,6 +46,9 @@
   thead th .arrow { color: var(--accent); width: 1em; display: inline-block; }
   tbody tr:hover { background: #f8fafc; }
   .name { font-weight: 600; }
+  .cam { color: var(--accent); text-decoration: none; white-space: nowrap; font-size: 12.5px; }
+  .cam:hover { text-decoration: underline; }
+  .cam:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .meta { color: var(--muted); font-size: 12px; }
   .nr { color: #9aa5b1; font-style: italic; font-size: 12.5px; }
   .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; margin-left: 4px; font-weight: 600; vertical-align: 1px; }
@@ -393,6 +396,7 @@
   // ---------- table ----------
   const COLS = [
     { key: "name", label: "Resort", l: true, val: (r) => r.name.toLowerCase() },
+    { key: "cam", label: "Webcams", l: true, noSort: true },
     { key: "drive", label: "Drive", val: (r) => (r.route && !r.route.failed ? r.route.min : null) },
     { key: "miles", label: "Miles", val: (r) => distMiles(r).value },
     { key: "open", label: "Status", l: true, val: (r) => (r.is_open === true ? 0 : r.is_open === false ? 1 : null) },
@@ -420,6 +424,7 @@
   function renderHead() {
     const eff = effectiveSort();
     $("head").innerHTML = COLS.map((c) => {
+      if (c.noSort) return `<th class="${c.l ? "l" : ""}">${esc(c.label)}</th>`;
       const on = eff.col.key === c.key;
       const aria = on ? (eff.dir > 0 ? "ascending" : "descending") : "none";
       return `<th class="${c.l ? "l" : ""}" aria-sort="${aria}"><button data-k="${c.key}">${esc(c.label)}<span class="arrow">${on ? (eff.dir > 0 ? "▲" : "▼") : ""}</span></button></th>`;
@@ -487,6 +492,16 @@
     if (ageH > 48) return `<span class="old" title="This resort's report is ${Math.round(ageH / 24)} days old">${txt} ⚠</span>`;
     return txt;
   }
+  // A web search for the resort's webcams, rather than a hard-coded page that can move or 404.
+  function cellWebcams(r) {
+    // Add the measured place only when it isn't already contained in (or containing) the name,
+    // so we disambiguate "Grand Tourmalet" → "La Mongie" without repeating "Vars Vars Les Claux".
+    const p = r.loc && r.loc.place ? r.loc.place : "";
+    const a = r.name.toLowerCase(), b = p.toLowerCase();
+    const place = p && !a.includes(b) && !b.includes(a) ? " " + p : "";
+    const url = "https://www.google.com/search?q=" + encodeURIComponent(r.name + place + " ski webcam");
+    return `<a class="cam" href="${url}" target="_blank" rel="noopener" title="${esc("Search the web for " + r.name + " webcams")}">📷 Webcams</a>`;
+  }
   function cellName(r) {
     let tags = "";
     if (r.abroad) tags += `<span class="tag abroad">${esc((r.loc ? r.loc.country : r.country || "").toUpperCase())} · outside France</span>`;
@@ -530,7 +545,7 @@
       return a.name.localeCompare(b.name);
     });
     $("body").innerHTML = rows.length ? rows.map((r) => `<tr>
-      <td>${cellName(r)}</td><td>${cellDrive(r)}</td><td>${cellMiles(r)}</td><td class="l">${cellStatus(r)}</td>
+      <td>${cellName(r)}</td><td class="l">${cellWebcams(r)}</td><td>${cellDrive(r)}</td><td>${cellMiles(r)}</td><td class="l">${cellStatus(r)}</td>
       <td>${fmtNum(r.base_snow_depth_cm)}</td><td>${fmtNum(r.summit_snow_depth_cm)}</td>
       <td>${fmtPair(r.lifts_open, r.lifts_total)}${liftPct(r) != null ? ` <span class="meta">· ${Math.round(liftPct(r))}%</span>` : ""}</td><td>${fmtPair(r.pistes_open, r.pistes_total)}</td>
       <td>${cellRisk(r)}</td><td>${cellForecast(r)}</td><td>${cellUpdated(r)}</td></tr>`).join("")
